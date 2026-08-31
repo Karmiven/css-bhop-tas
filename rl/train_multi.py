@@ -74,6 +74,26 @@ INSTANCES = [
 MODEL_DIR = Path(__file__).parent / "models"
 MODEL_DIR.mkdir(exist_ok=True)
 CHECKPOINT_PATH = MODEL_DIR / "sac_bhop16384_multi"
+# model.save() НЕ включает replay buffer (см. OffPolicyAlgorithm._excluded_save_params
+# в stable_baselines3 — исключён специально, чтобы не раздувать чекпоинт).
+# Без отдельного сохранения каждый рестарт train_multi.py (а падения
+# инстансов сервера — уже штатный сценарий, см. env.py) обнулял бы весь
+# накопленный опыт, и SAC какое-то время работал бы на скудном, коррелированном
+# буфере — заметная просадка в качестве политики сразу после рестарта.
+REPLAY_BUFFER_PATH = MODEL_DIR / "sac_bhop16384_multi_replay_buffer.pkl"
+
+
+def save_checkpoint(model: SAC) -> None:
+    model.save(str(CHECKPOINT_PATH))
+    model.save_replay_buffer(str(REPLAY_BUFFER_PATH))
+
+
+def load_checkpoint(vec_env: SubprocVecEnv) -> SAC:
+    model = SAC.load(str(CHECKPOINT_PATH), env=vec_env)
+    if REPLAY_BUFFER_PATH.exists():
+        model.load_replay_buffer(str(REPLAY_BUFFER_PATH))
+        print(f"[train_multi] replay buffer восстановлен: {model.replay_buffer.size()} записей", file=sys.stderr)
+    return model
 
 # Условный бюджет, не физический предел (см. обсуждение в чате) — поднят
 # высоко, чтобы обучение не остановилось само посреди ночи без присмотра.
@@ -113,7 +133,7 @@ def main() -> None:
 
     if CHECKPOINT_PATH.with_suffix(".zip").exists():
         print(f"[train_multi] продолжаю с чекпоинта {CHECKPOINT_PATH}.zip", file=sys.stderr)
-        model = SAC.load(str(CHECKPOINT_PATH), env=vec_env)
+        model = load_checkpoint(vec_env)
     else:
         model = SAC(
             "MlpPolicy", vec_env, verbose=1,
@@ -135,21 +155,21 @@ def main() -> None:
                 callback=callbacks, log_interval=4,
             )
             done_steps = model.num_timesteps
-            model.save(str(CHECKPOINT_PATH))
+            save_checkpoint(model)
             print(f"[train_multi] чекпоинт сохранён: {done_steps}/{TOTAL_TIMESTEPS} шагов", file=sys.stderr)
         except Exception as e:
             # Самовосстановление внутри CssBhopEnv не справилось (напр. порт
             # снова уехал за пределы окна опроса) — пересобираем весь
             # SubprocVecEnv с нуля, а не пытаемся чинить один воркер снаружи.
             print(f"[train_multi] SubprocVecEnv развалился: {e!r} — пересобираю", file=sys.stderr)
-            model.save(str(CHECKPOINT_PATH))
+            save_checkpoint(model)
             try:
                 vec_env.close()
             except Exception:
                 pass
             time.sleep(5.0)
             vec_env = build_vec_env()
-            model = SAC.load(str(CHECKPOINT_PATH), env=vec_env)
+            model = load_checkpoint(vec_env)
 
 
 if __name__ == "__main__":

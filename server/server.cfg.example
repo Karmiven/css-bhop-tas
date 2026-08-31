@@ -1,0 +1,23 @@
+// Пример конфига для приватного bhop-стенда. Скопировать в
+// <сервер>/cstrike/cfg/server.cfg (CS:S использует папку мода cstrike/,
+// не csgo/ — это CS:GO) и подставить свои значения.
+
+sv_lan 1
+sv_enablebunnyhopping 1
+sv_airaccelerate 10
+sv_maxspeed 320
+sv_friction 4
+sv_gravity 800
+
+rcon_password ИЗМЕНИ_МЕНЯ
+hostport 27021       // при нескольких инстансах на одной машине — разный порт у каждого
+
+tv_enable 0           // без этого при нескольких инстансах сервер иногда виснет
+                       // на диалоге "не могу выделить HLTV-порт"
+
+// раунды/экономику убираем из уравнения — боту они не нужны
+mp_freezetime 0
+mp_roundtime 60
+mp_maxrounds 0
+mp_autoteambalance 0
+mp_limitteams 0

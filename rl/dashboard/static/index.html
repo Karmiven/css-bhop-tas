@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>bhop_16384 RL — прогресс</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #171a21;
+    --panel-2: #1e222b;
+    --border: #2a2f3a;
+    --text: #e6e8ec;
+    --text-dim: #8b93a3;
+    --accent: #5fd0a3;
+    --accent-2: #6ea8fe;
+    --warn: #e6a04f;
+    --bad: #e0616b;
+    font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); padding: 24px; }
+  h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
+  .sub { color: var(--text-dim); font-size: 13px; margin-bottom: 24px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 24px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+  .card .label { color: var(--text-dim); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 6px; }
+  .card .value { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .card .value.accent { color: var(--accent); }
+  section { margin-bottom: 28px; }
+  section h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-dim); margin: 0 0 12px; }
+  .instances { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+  .instance { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+  .instance .name { font-size: 13px; color: var(--text-dim); margin-bottom: 8px; display: flex; justify-content: space-between; }
+  .instance .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+  .dot.running { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+  .dot.idle { background: var(--text-dim); }
+  .bar { height: 6px; border-radius: 3px; background: var(--panel-2); overflow: hidden; margin-bottom: 8px; }
+  .bar-fill { height: 100%; background: linear-gradient(90deg, var(--accent-2), var(--accent)); transition: width 0.3s ease; }
+  .instance .stat { font-size: 12px; color: var(--text-dim); display: flex; justify-content: space-between; }
+  .instance .stat b { color: var(--text); font-weight: 600; }
+  .connect-btn {
+    display: block; text-align: center; margin-top: 10px; padding: 7px 0;
+    border-radius: 6px; background: var(--accent-2); color: #0f1115;
+    font-size: 12px; font-weight: 600; text-decoration: none;
+  }
+  .connect-btn:hover { filter: brightness(1.1); }
+  .connect-btn.disabled { background: var(--panel-2); color: var(--text-dim); pointer-events: none; }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  th, td { text-align: left; padding: 9px 14px; font-size: 13px; }
+  th { color: var(--text-dim); font-weight: 500; text-transform: uppercase; font-size: 11px; letter-spacing: 0.04em; border-bottom: 1px solid var(--border); }
+  tbody tr:not(:last-child) td { border-bottom: 1px solid var(--border); }
+  tbody tr:first-child td { color: var(--accent); font-weight: 600; }
+  td.mono { font-variant-numeric: tabular-nums; }
+  #chart { width: 100%; height: 220px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; }
+  .empty { color: var(--text-dim); font-size: 13px; padding: 20px; text-align: center; }
+  .scroll { max-height: 420px; overflow-y: auto; border-radius: 10px; }
+  .scroll table { border-radius: 0; }
+  .scroll thead th { position: sticky; top: 0; background: var(--panel); }
+</style>
+</head>
+<body>
+  <h1>bhop_16384 — обучение бота (SAC, closed-loop)</h1>
+  <div class="sub" id="updated">загрузка…</div>
+
+  <div class="grid">
+    <div class="card"><div class="label">Лучшее время</div><div class="value accent" id="best-time">—</div></div>
+    <div class="card"><div class="label">Всего финишей</div><div class="value" id="total-finishes">—</div></div>
+    <div class="card"><div class="label">Финишей за 10 мин</div><div class="value" id="finishes-10min">—</div></div>
+    <div class="card"><div class="label">Шагов обучения</div><div class="value" id="timesteps">—</div></div>
+  </div>
+
+  <section>
+    <h2>Инстансы (сейчас)</h2>
+    <div class="instances" id="instances"></div>
+  </section>
+
+  <section>
+    <h2>Как менялся рекорд</h2>
+    <svg id="chart"></svg>
+  </section>
+
+  <section>
+    <h2>Топ-20 забегов</h2>
+    <div id="leaderboard"></div>
+  </section>
+
+  <section>
+    <h2>История всех забегов (<span id="history-count">0</span>)</h2>
+    <div id="history"></div>
+  </section>
+
+<script>
+const REASON_LABEL = {0: "бежит", 1: "финишировал", 2: "упал", 3: "таймаут"};
+// Тот же список, что в tas_rl_control.sp/server.py — фолбэк только для
+// старых записей runs.csv без колонки имени (сделаны до этого поля).
+const FALLBACK_NAMES = ["Turbo", "Nitro", "Rocket", "Blitz", "Comet", "Zoomer", "Warp", "Flash", "Momentum", "Vortex"];
+function botNameFor(r) {
+  return r.bot_name || FALLBACK_NAMES[r.instance - 1] || `srv${r.instance}`;
+}
+
+function fmtTime(sec) {
+  if (sec == null) return "—";
+  const m = Math.floor(sec / 60);
+  const s = (sec - m * 60).toFixed(3).padStart(6, "0");
+  return `${m}:${s}`;
+}
+
+function fmtAgo(ts) {
+  if (!ts) return "";
+  const diff = Math.max(0, Date.now() / 1000 - ts);
+  if (diff < 60) return `${Math.floor(diff)}с назад`;
+  if (diff < 3600) return `${Math.floor(diff / 60)}м назад`;
+  return `${Math.floor(diff / 3600)}ч назад`;
+}
+
+function renderInstances(data) {
+  const el = document.getElementById("instances");
+  el.innerHTML = "";
+  for (const inst of data.instances) {
+    const idx = inst.idx;
+    const live = data.live[idx];
+    const best = data.best_per_instance[idx];
+    const div = document.createElement("div");
+    div.className = "instance";
+    // online — по свежести state.txt (см. server.py: OFFLINE_THRESHOLD), а
+    // не по факту, что файл когда-то существовал: остановленный сервер
+    // иначе навсегда показывал бы последнюю живую строчку как "бежит".
+    const online = live && live.online;
+    const pct = online ? Math.round(live.progress * 100) : 0;
+    const statusLabel = online ? (REASON_LABEL[live.reason] ?? '') : 'офлайн';
+    const name = (live && live.name) || inst.name || `srv${idx}`;
+    const port = inst.actual_port;
+    const canConnect = online && port;
+    const connectHref = canConnect ? `steam://connect/${data.server_host}:${port}` : "#";
+    div.innerHTML = `
+      <div class="name">
+        <span><span class="dot ${online ? 'running' : 'idle'}"></span>${name} <span style="color:var(--text-dim)">(srv${idx})</span></span>
+        <span>${statusLabel}</span>
+      </div>
+      <div class="bar"><div class="bar-fill" style="width:${pct}%"></div></div>
+      <div class="stat"><span>прогресс</span><b>${pct}%</b></div>
+      <div class="stat"><span>лучший забег</span><b>${best ? fmtTime(best.seconds) : '—'}</b></div>
+      <a class="connect-btn ${canConnect ? '' : 'disabled'}" href="${connectHref}">Подключиться${port ? ` (:${port})` : ''}</a>
+    `;
+    el.appendChild(div);
+  }
+}
+
+function renderRunsTable(el, runs, emptyText) {
+  if (!runs.length) {
+    el.innerHTML = `<div class="empty">${emptyText}</div>`;
+    return;
+  }
+  let rows = runs.map((r, i) => `
+    <tr>
+      <td>${i + 1}</td>
+      <td class="mono">${fmtTime(r.seconds)}</td>
+      <td>${botNameFor(r)} <span style="color:var(--text-dim)">(srv${r.instance})</span></td>
+      <td>${r.timestamp ? fmtAgo(r.timestamp) : '—'}</td>
+    </tr>`).join("");
+  el.innerHTML = `<table><thead><tr><th>#</th><th>время</th><th>бот</th><th>когда</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function renderLeaderboard(data) {
+  renderRunsTable(document.getElementById("leaderboard"), data.leaderboard, "Пока нет ни одного финиша.");
+}
+
+function renderHistory(data) {
+  document.getElementById("history-count").textContent = data.history.length;
+  const el = document.getElementById("history");
+  if (!data.history.length) {
+    el.innerHTML = '<div class="empty">Пока нет ни одного финиша.</div>';
+    return;
+  }
+  // history уже отсортирована новые-сверху (см. server.py) — здесь просто
+  // рендерим как есть, без пересортировки по времени как в топе.
+  const wrap = document.createElement("div");
+  wrap.className = "scroll";
+  renderRunsTable(wrap, data.history, "");
+  el.innerHTML = "";
+  el.appendChild(wrap);
+}
+
+function renderChart(data) {
+  const svg = document.getElementById("chart");
+  // viewBox = реальный пиксельный размер контейнера, а не произвольные
+  // 800x220 — иначе preserveAspectRatio растягивает содержимое (в т.ч.
+  // текст) неравномерно под фактическую ширину/высоту блока.
+  const W = svg.clientWidth, H = svg.clientHeight;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+
+  const series = data.progress_series;
+  if (series.length < 2) {
+    svg.innerHTML = `<text x="${W / 2}" y="${H / 2}" fill="#8b93a3" font-size="13" text-anchor="middle">Недостаточно данных — нужно хотя бы пара финишей</text>`;
+    return;
+  }
+  const PAD = 30;
+  const xs = series.map(p => p.timestamp);
+  const ys = series.map(p => p.best_seconds);
+  const xMin = Math.min(...xs), xMax = Math.max(...xs);
+  const yMin = Math.min(...ys), yMax = Math.max(...ys);
+  const xScale = t => PAD + (xMax === xMin ? 0 : (t - xMin) / (xMax - xMin)) * (W - 2 * PAD);
+  const yScale = v => H - PAD - (yMax === yMin ? 0 : (v - yMin) / (yMax - yMin)) * (H - 2 * PAD);
+
+  // Ступенчатая линия — рекорд держится до следующего улучшения, а не
+  // интерполируется линейно между точками (так честнее показывает плато).
+  let d = `M ${xScale(xs[0])} ${yScale(ys[0])}`;
+  for (let i = 1; i < series.length; i++) {
+    d += ` L ${xScale(xs[i])} ${yScale(ys[i - 1])} L ${xScale(xs[i])} ${yScale(ys[i])}`;
+  }
+  d += ` L ${xScale(xs[xs.length - 1])} ${yScale(ys[ys.length - 1])}`;
+
+  svg.innerHTML = `
+    <path d="${d}" fill="none" stroke="#5fd0a3" stroke-width="2"/>
+    <text x="${PAD}" y="16" fill="#8b93a3" font-size="11">${fmtTime(yMax)}</text>
+    <text x="${PAD}" y="${H - PAD + 16}" fill="#8b93a3" font-size="11">${fmtTime(yMin)}</text>
+  `;
+}
+
+async function tick() {
+  try {
+    const res = await fetch("/api/data");
+    const data = await res.json();
+    document.getElementById("updated").textContent = "обновлено только что";
+    document.getElementById("best-time").textContent = data.best_overall ? fmtTime(data.best_overall.seconds) : "—";
+    document.getElementById("total-finishes").textContent = data.total_finishes;
+    document.getElementById("finishes-10min").textContent = data.finishes_last_10min;
+    const t = data.training || {};
+    document.getElementById("timesteps").textContent = t.timesteps != null
+      ? `${t.timesteps.toLocaleString("ru")} / ${t.total_timesteps.toLocaleString("ru")}`
+      : "—";
+    renderInstances(data);
+    renderLeaderboard(data);
+    renderHistory(data);
+    renderChart(data);
+  } catch (e) {
+    document.getElementById("updated").textContent = "нет связи с сервером дашборда";
+  }
+}
+
+tick();
+setInterval(tick, 3000);
+</script>
+</body>
+</html>

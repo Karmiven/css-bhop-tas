@@ -1,0 +1,21 @@
+{
+  "map": "bhop_example",
+  "start": {
+    "position": [0.0, 0.0, 0.0],
+    "view_yaw": 0.0
+  },
+  "checkpoints": [
+    {
+      "name": "gap_1_landing",
+      "position": [512.0, 0.0, 0.0],
+      "radius": 32.0,
+      "max_ticks": 200
+    },
+    {
+      "name": "gap_2_landing",
+      "position": [1024.0, 128.0, 0.0],
+      "radius": 32.0,
+      "max_ticks": 260
+    }
+  ]
+}

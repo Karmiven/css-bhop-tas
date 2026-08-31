@@ -1,0 +1,10 @@
+torch>=2.13
+stable-baselines3>=2.9
+gymnasium>=1.3
+numpy>=2.0
+
+# torch тянет CUDA-сборку по умолчанию — она не нужна, сеть тут крошечная
+# (64x64), а обучение упирается в реальную скорость игры, не в вычисления.
+# Ставить лучше CPU-сборкой явно:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+#   pip install -r requirements.txt

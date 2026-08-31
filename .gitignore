@@ -1,0 +1,30 @@
+# C++ build artifacts
+legacy/simulator/build/
+*.o
+*.obj
+*.pdb
+
+# CMA-ES run logs (legacy/optimizer/optimize.py)
+legacy/optimizer/outcmaes/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# SourceMod compiled output — build locally with spcomp, don't commit .smx
+sourcemod-bot/scripting/*.smx
+sourcemod-bot/plugins/*.smx
+
+# RL training runtime state — regenerated on every run, not source
+rl/models/
+rl/*.log
+rl/dashboard/*.log
+
+# Local server install / large downloads
+server/steamcmd/
+server/css-dedicated/
+
+# Generated data
+*.json
+!legacy/optimizer/checkpoints.example.json
